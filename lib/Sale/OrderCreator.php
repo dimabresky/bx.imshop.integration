@@ -22,7 +22,6 @@ use Bx\Imshop\Integration\User\OrderBuyer;
  * A basket-rule gift that is still granted is saved at zero.
  * authorizedBonuses and paymentProcessed are accepted and not applied.
  * Order::save() for a new order is allowed here.
- * BePaidAcquiring may save an existing order when it marks a payment paid.
  */
 final class OrderCreator
 {
