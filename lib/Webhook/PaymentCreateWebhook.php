@@ -2,7 +2,7 @@
 
 namespace Bx\Imshop\Integration\Webhook;
 
-use Bx\Imshop\Integration\Sale\BePaidAcquiring;
+use Bx\Imshop\Integration\Sale\PaymentCheckout;
 
 /**
  * POST /local/imshop/payments/create
@@ -10,7 +10,7 @@ use Bx\Imshop\Integration\Sale\BePaidAcquiring;
 final class PaymentCreateWebhook implements WebhookHandlerInterface
 {
     public function __construct(
-        private readonly BePaidAcquiring $acquiring = new BePaidAcquiring(),
+        private readonly PaymentCheckout $checkout = new PaymentCheckout(),
     ) {
     }
 
@@ -43,6 +43,6 @@ final class PaymentCreateWebhook implements WebhookHandlerInterface
      */
     public function handle(array $payload): array
     {
-        return $this->acquiring->create($payload);
+        return $this->checkout->create($payload);
     }
 }
