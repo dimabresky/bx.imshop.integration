@@ -8,6 +8,7 @@ use Bitrix\Main\Loader;
 use Bitrix\Sale\BasketItem;
 use Bitrix\Sale\Delivery\Services\Manager as DeliveryManager;
 use Bitrix\Sale\DiscountCouponsManager;
+use Bitrix\Sale\Fuser;
 use Bitrix\Sale\Order;
 use Bitrix\Sale\PaySystem\Manager as PaySystemManager;
 use Bitrix\Sale\PriceMaths;
@@ -144,6 +145,10 @@ final class OrderCreator
             $this->gifts->notifyCalculated($order, $source, []);
             $this->applyPayment($order, $source);
             $this->notifyBeforeSave($order, $source);
+            // Basket::create() leaves fUserId null; aspro:bonus.calculate → getOrderableItems()
+            // clones that basket without copying FUSER_ID, then BasketItem::onBeforeSave()
+            // falls back to Fuser::getId(true) which is null in a stateless webhook.
+            $this->bindBasketFUserId($order, $userId);
 
             $save = $order->save();
             if (!$save->isSuccess()) {
@@ -292,6 +297,35 @@ final class OrderCreator
             'PAYLOAD' => $source,
         ]);
         $event->send();
+    }
+
+    /**
+     * Bind FUSER_ID on the order basket and every line before save.
+     * Calculation-only webhooks keep Basket::create() without an FUSER_ID so they
+     * do not create b_sale_fuser rows for anonymous quotes.
+     */
+    private function bindBasketFUserId(Order $order, int $userId): void
+    {
+        if ($userId <= 0) {
+            return;
+        }
+
+        $fUserId = (int) Fuser::getIdByUserId($userId);
+        if ($fUserId <= 0) {
+            return;
+        }
+
+        $basket = $order->getBasket();
+        if ($basket === null) {
+            return;
+        }
+
+        $basket->setFUserId($fUserId);
+
+        /** @var BasketItem $item */
+        foreach ($basket as $item) {
+            $item->setFieldNoDemand('FUSER_ID', $fUserId);
+        }
     }
 
     /**
