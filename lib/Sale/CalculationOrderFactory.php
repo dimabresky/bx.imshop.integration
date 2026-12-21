@@ -67,6 +67,9 @@ final class CalculationOrderFactory
             throw new RequestException('Не удалось подготовить заказ для расчёта', 500);
         }
 
+        // Intentionally no FUSER_ID here: quote/basket webhooks must not create
+        // b_sale_fuser rows for anonymous users. OrderCreator binds FUSER_ID only
+        // when saving a real order with userId > 0 (getOrderableItems / FUSER_ID bug).
         $basket = Basket::create($siteId);
         $order->setBasket($basket);
         $provider = CatalogBasket::getDefaultProviderName();
