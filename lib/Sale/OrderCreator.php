@@ -142,8 +142,12 @@ final class OrderCreator
             $this->gifts->applyToOrder($order, $source, true);
             $order->doFinalAction(true);
             $this->gifts->applyToOrder($order, $source);
-            $this->gifts->notifyCalculated($order, $source, []);
+            // Attach PAY_SYSTEM_ID before the last doFinalAction so CondSalePaySystem
+            // basket rules (e.g. pay-system discounts) recalculate like BasketCalculator.
             $this->applyPayment($order, $source);
+            $order->doFinalAction(true);
+            $this->syncPrimaryPaymentSum($order);
+            $this->gifts->notifyCalculated($order, $source, []);
             $this->notifyBeforeSave($order, $source);
             // Basket::create() leaves fUserId null; aspro:bonus.calculate → getOrderableItems()
             // clones that basket without copying FUSER_ID, then BasketItem::onBeforeSave()
@@ -329,6 +333,10 @@ final class OrderCreator
     }
 
     /**
+     * Creates the external payment with the current order price.
+     * Call doFinalAction(true) afterwards so pay-system basket rules apply, then syncPrimaryPaymentSum().
+     * authorizedBonuses / inner account payments are not applied here.
+     *
      * @param array<string, mixed> $source
      */
     private function applyPayment(Order $order, array $source): void
@@ -346,6 +354,41 @@ final class OrderCreator
         $payment = $order->getPaymentCollection()->createItem($service);
         $sum = $order->getPrice();
         $result = $payment->setFields([
+            'SUM' => $sum > 0 ? $sum : 0,
+            'CURRENCY' => $order->getCurrency(),
+        ]);
+        if (!$result->isSuccess()) {
+            throw new RequestException('Не удалось применить способ оплаты', 200);
+        }
+    }
+
+    /**
+     * After doFinalAction, CondSalePaySystem discounts may lower the order total.
+     * Keep the primary (non-inner) payment SUM equal to the remaining payable amount.
+     */
+    private function syncPrimaryPaymentSum(Order $order): void
+    {
+        $collection = $order->getPaymentCollection();
+        $innerSum = 0.0;
+        $primary = null;
+
+        foreach ($collection as $payment) {
+            if ($payment->isInner()) {
+                $innerSum += (float) $payment->getSum();
+                continue;
+            }
+
+            if ($primary === null) {
+                $primary = $payment;
+            }
+        }
+
+        if ($primary === null) {
+            return;
+        }
+
+        $sum = (float) $order->getPrice() - $innerSum;
+        $result = $primary->setFields([
             'SUM' => $sum > 0 ? $sum : 0,
             'CURRENCY' => $order->getCurrency(),
         ]);
