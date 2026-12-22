@@ -10,6 +10,7 @@ use Bitrix\Sale\Delivery\Services\Manager as DeliveryManager;
 use Bitrix\Sale\DiscountCouponsManager;
 use Bitrix\Sale\Fuser;
 use Bitrix\Sale\Order;
+use Bitrix\Sale\Payment;
 use Bitrix\Sale\PaySystem\Manager as PaySystemManager;
 use Bitrix\Sale\PriceMaths;
 use Bitrix\Sale\Shipment;
@@ -143,7 +144,11 @@ final class OrderCreator
             $order->doFinalAction(true);
             $this->gifts->applyToOrder($order, $source);
             $this->gifts->notifyCalculated($order, $source, []);
-            $this->applyPayment($order, $source);
+            // PAY_SYSTEM_ID must be on the order before doFinalAction so CondSalePaySystem
+            // basket rules (e.g. pay-system discounts) recalculate, as in BasketCalculator.
+            $payment = $this->applyPayment($order, $source);
+            $order->doFinalAction(true);
+            $this->syncPaymentSum($order, $payment);
             $this->notifyBeforeSave($order, $source);
             // Basket::create() leaves fUserId null; aspro:bonus.calculate → getOrderableItems()
             // clones that basket without copying FUSER_ID, then BasketItem::onBeforeSave()
@@ -329,9 +334,14 @@ final class OrderCreator
     }
 
     /**
+     * Attach the requested pay system before the final doFinalAction.
+     * Initial SUM uses the pre-recalculation order price; syncPaymentSum() updates it
+     * after CondSalePaySystem rules (and any other final discounts) change the total.
+     * authorizedBonuses / inner-account spend are not applied here.
+     *
      * @param array<string, mixed> $source
      */
-    private function applyPayment(Order $order, array $source): void
+    private function applyPayment(Order $order, array $source): Payment
     {
         $paySystemId = $this->positiveId($source['payment'] ?? null);
         if ($paySystemId <= 0) {
@@ -344,10 +354,42 @@ final class OrderCreator
         }
 
         $payment = $order->getPaymentCollection()->createItem($service);
-        $sum = $order->getPrice();
+        $currency = (string) $order->getCurrency();
+        $sum = (float) PriceMaths::roundByFormatCurrency($order->getPrice(), $currency);
         $result = $payment->setFields([
             'SUM' => $sum > 0 ? $sum : 0,
-            'CURRENCY' => $order->getCurrency(),
+            'CURRENCY' => $currency,
+        ]);
+        if (!$result->isSuccess()) {
+            throw new RequestException('Не удалось применить способ оплаты', 200);
+        }
+
+        return $payment;
+    }
+
+    /**
+     * Keep the IMSHOP external payment SUM equal to the payable remainder after
+     * the final doFinalAction (order price minus any other payments, e.g. inner).
+     */
+    private function syncPaymentSum(Order $order, Payment $target): void
+    {
+        $others = 0.0;
+        foreach ($order->getPaymentCollection() as $payment) {
+            if ($payment === $target) {
+                continue;
+            }
+
+            $others += (float) $payment->getSum();
+        }
+
+        $currency = (string) $order->getCurrency();
+        $sum = (float) PriceMaths::roundByFormatCurrency(
+            (float) $order->getPrice() - $others,
+            $currency
+        );
+        $result = $target->setFields([
+            'SUM' => $sum > 0 ? $sum : 0,
+            'CURRENCY' => $currency,
         ]);
         if (!$result->isSuccess()) {
             throw new RequestException('Не удалось применить способ оплаты', 200);
