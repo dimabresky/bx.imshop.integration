@@ -142,12 +142,15 @@ final class OrderCreator
             $order->doFinalAction(true);
             $this->gifts->applyToOrder($order, $source, true);
             $order->doFinalAction(true);
+            // PAY_SYSTEM_ID before doFinalAction so CondSalePaySystem rules recalculate,
+            // then gifts/notifyCalculated see the discounted order (as in BasketCalculator).
+            $payment = $this->applyPayment($order, $source);
+            $final = $order->doFinalAction(true);
+            if (!$final->isSuccess()) {
+                throw new RequestException('Не удалось пересчитать заказ', 200);
+            }
             $this->gifts->applyToOrder($order, $source);
             $this->gifts->notifyCalculated($order, $source, []);
-            // PAY_SYSTEM_ID must be on the order before doFinalAction so CondSalePaySystem
-            // basket rules (e.g. pay-system discounts) recalculate, as in BasketCalculator.
-            $payment = $this->applyPayment($order, $source);
-            $order->doFinalAction(true);
             $this->syncPaymentSum($order, $payment);
             $this->notifyBeforeSave($order, $source);
             // Basket::create() leaves fUserId null; aspro:bonus.calculate → getOrderableItems()
