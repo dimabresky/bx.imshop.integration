@@ -142,8 +142,13 @@ final class OrderCreator
             $this->gifts->applyToOrder($order, $source, true);
             $order->doFinalAction(true);
             $this->gifts->applyToOrder($order, $source);
+            // Keep onBasketCalculated before payment so handlers can still adjust the basket
+            // before SUM is taken; then attach PAY_SYSTEM_ID and recalculate so
+            // CondSalePaySystem rules apply like BasketCalculator.
             $this->gifts->notifyCalculated($order, $source, []);
             $this->applyPayment($order, $source);
+            $order->doFinalAction(true);
+            $this->syncPrimaryPaymentSum($order);
             $this->notifyBeforeSave($order, $source);
             // Basket::create() leaves fUserId null; aspro:bonus.calculate → getOrderableItems()
             // clones that basket without copying FUSER_ID, then BasketItem::onBeforeSave()
@@ -329,6 +334,10 @@ final class OrderCreator
     }
 
     /**
+     * Creates the external payment with the current order price.
+     * Call doFinalAction(true) afterwards so pay-system basket rules apply, then syncPrimaryPaymentSum().
+     * authorizedBonuses / inner account payments are not applied here.
+     *
      * @param array<string, mixed> $source
      */
     private function applyPayment(Order $order, array $source): void
@@ -344,10 +353,51 @@ final class OrderCreator
         }
 
         $payment = $order->getPaymentCollection()->createItem($service);
-        $sum = $order->getPrice();
+        $currency = (string) $order->getCurrency();
+        $sum = (float) PriceMaths::roundByFormatCurrency($order->getPrice(), $currency);
         $result = $payment->setFields([
             'SUM' => $sum > 0 ? $sum : 0,
-            'CURRENCY' => $order->getCurrency(),
+            'CURRENCY' => $currency,
+        ]);
+        if (!$result->isSuccess()) {
+            throw new RequestException('Не удалось применить способ оплаты', 200);
+        }
+    }
+
+    /**
+     * After doFinalAction, CondSalePaySystem discounts may lower the order total.
+     * Keep the primary (non-inner) payment SUM equal to the remaining payable amount.
+     * Exactly one external payment is created in applyPayment(); inner/bonus payments are not.
+     */
+    private function syncPrimaryPaymentSum(Order $order): void
+    {
+        $collection = $order->getPaymentCollection();
+        $innerSum = 0.0;
+        $primary = null;
+
+        foreach ($collection as $payment) {
+            if ($payment->isInner()) {
+                $innerSum += (float) $payment->getSum();
+                continue;
+            }
+
+            if ($primary === null) {
+                $primary = $payment;
+            }
+        }
+
+        if ($primary === null) {
+            return;
+        }
+
+        $currency = (string) $order->getCurrency();
+        $sum = (float) PriceMaths::roundByFormatCurrency(
+            (float) $order->getPrice() - $innerSum,
+            $currency
+        );
+        $result = $primary->setFields([
+            'SUM' => $sum > 0 ? $sum : 0,
+            'CURRENCY' => $currency,
         ]);
         if (!$result->isSuccess()) {
             throw new RequestException('Не удалось применить способ оплаты', 200);
