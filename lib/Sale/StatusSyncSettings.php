@@ -68,7 +68,7 @@ final class StatusSyncSettings
                 $row = [];
             }
             $statuses[$statusId] = [
-                'enabled' => !empty($row['enabled']),
+                'enabled' => self::toBool($row['enabled'] ?? false),
                 'message' => self::clipMessage((string) ($row['message'] ?? '')),
             ];
         }
@@ -79,7 +79,7 @@ final class StatusSyncSettings
                 continue;
             }
             $statuses[$statusId] = [
-                'enabled' => !empty($row['enabled']),
+                'enabled' => self::toBool($row['enabled'] ?? false),
                 'message' => self::clipMessage((string) ($row['message'] ?? '')),
             ];
         }
@@ -92,7 +92,7 @@ final class StatusSyncSettings
         $normalized = self::normalize([
             'statuses' => $statuses,
             'cancel' => [
-                'enabled' => !empty($cancelPosted['enabled']),
+                'enabled' => self::toBool($cancelPosted['enabled'] ?? false),
                 'code' => (string) ($cancelPosted['code'] ?? self::DEFAULT_CANCEL_CODE),
                 'message' => self::clipMessage((string) ($cancelPosted['message'] ?? '')),
             ],

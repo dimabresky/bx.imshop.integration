@@ -234,6 +234,15 @@ final class OrderStatusSync
             return;
         }
 
+        // While the order is canceled and cancel sync is on, OnSaleOrderCanceled owns the push
+        // (avoids a status POST and a cancel POST from the same save).
+        if (
+            (string) $order->getField('CANCELED') === 'Y'
+            && StatusSyncSettings::isCancelEnabled()
+        ) {
+            return;
+        }
+
         // Status changes always send the status code. Cancel payloads belong to OnSaleOrderCanceled.
         self::pushSafely($order, $statusId, false);
     }
