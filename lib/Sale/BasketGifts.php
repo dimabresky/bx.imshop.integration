@@ -97,14 +97,19 @@ final class BasketGifts
 
     /**
      * Handlers may change the basket. The last successful GIFTS array replaces gift lines.
+     * The last successful BONUS_QUOTE array supplies spend limits for the basket response.
      *
      * @param array<string, mixed> $payload
      * @param list<int> $groups
-     * @return array{groups: list<list<array<string, mixed>>>, lines: list<array<string, mixed>>}
+     * @return array{
+     *     gifts: array{groups: list<list<array<string, mixed>>>, lines: list<array<string, mixed>>},
+     *     bonusQuote: array{canSpend: float, lines: array<int, float>}|null
+     * }
      */
     public function notifyCalculated(Order $order, array $payload, array $groups): array
     {
         $gifts = $this->present($order, $payload, $groups);
+        $bonusQuote = null;
         $event = new Event(Config::MODULE_ID, 'onBasketCalculated', [
             'ORDER' => $order,
             'PAYLOAD' => $payload,
@@ -118,20 +123,55 @@ final class BasketGifts
             }
 
             $parameters = $result->getParameters();
-            $next = is_array($parameters) ? ($parameters['GIFTS'] ?? null) : null;
-            if (
-                !is_array($next)
-                || !isset($next['groups'], $next['lines'])
-                || !is_array($next['groups'])
-                || !is_array($next['lines'])
-            ) {
+            if (!is_array($parameters)) {
                 continue;
             }
 
-            $gifts = $next;
+            $nextGifts = $parameters['GIFTS'] ?? null;
+            if (
+                is_array($nextGifts)
+                && isset($nextGifts['groups'], $nextGifts['lines'])
+                && is_array($nextGifts['groups'])
+                && is_array($nextGifts['lines'])
+            ) {
+                $gifts = $nextGifts;
+            }
+
+            $nextQuote = $parameters['BONUS_QUOTE'] ?? null;
+            if ($this->isBonusQuote($nextQuote)) {
+                $lines = [];
+                foreach ($nextQuote['lines'] as $basketItemId => $amount) {
+                    if (!is_numeric($basketItemId) || !is_numeric($amount)) {
+                        continue;
+                    }
+                    $id = (int) $basketItemId;
+                    if ($id > 0) {
+                        $lines[$id] = (float) $amount;
+                    }
+                }
+                $bonusQuote = [
+                    'canSpend' => (float) $nextQuote['canSpend'],
+                    'lines' => $lines,
+                ];
+            }
         }
 
-        return $gifts;
+        return [
+            'gifts' => $gifts,
+            'bonusQuote' => $bonusQuote,
+        ];
+    }
+
+    /**
+     * @param mixed $value
+     */
+    private function isBonusQuote(mixed $value): bool
+    {
+        return is_array($value)
+            && isset($value['canSpend'], $value['lines'])
+            && is_numeric($value['canSpend'])
+            && (float) $value['canSpend'] >= 0
+            && is_array($value['lines']);
     }
 
     /**

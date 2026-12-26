@@ -24,7 +24,7 @@ final class PaymentCalculator
 
     /**
      * bonusesSpent, authorizedBonusType, promoGroup and hasPreorderItems are accepted
-     * by the protocol and are not applied. Aspro bonus write-off is tied to the checkout session.
+     * by the protocol and are not applied. Bonus write-off is tied to the checkout session.
      *
      * @param array<string, mixed> $payload
      * @return array<string, mixed>

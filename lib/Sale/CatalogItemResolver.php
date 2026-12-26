@@ -8,7 +8,7 @@ use Bitrix\Main\Loader;
 /**
  * IMSHOP line items to catalog element ids.
  *
- * The DNK feed writes offer id as the element id and omits group_id,
+ * The YML feed writes offer id as the element id and omits group_id,
  * so configurationId, then privateId, then id is the element id.
  */
 final class CatalogItemResolver

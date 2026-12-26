@@ -14,7 +14,7 @@ use Bx\Imshop\Integration\Http\RequestException;
 /**
  * IMSHOP availability: catalog stores and free stock for YML offer ids.
  *
- * Offer id in the DNK feed is the catalog element id.
+ * Offer id in the YML feed is the catalog element id.
  */
 final class AvailabilityCalculator
 {

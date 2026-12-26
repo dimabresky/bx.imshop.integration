@@ -27,7 +27,7 @@ final class DeliveryCalculator
 
     /**
      * bonusesSpent is accepted by the protocol and is not applied:
-     * Aspro bonus write-off is tied to the checkout component session.
+     * bonus write-off is tied to the checkout component session.
      *
      * @param array<string, mixed> $payload
      * @return array<string, mixed>

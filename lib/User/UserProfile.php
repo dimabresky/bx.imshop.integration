@@ -70,7 +70,7 @@ final class UserProfile
         }
 
         $email = trim((string) ($row['EMAIL'] ?? ''));
-        if ($email !== '' && !$this->isTechnicalEmail($email)) {
+        if ($email !== '' && !TechnicalEmail::matches($email)) {
             $user['email'] = $email;
         }
 
@@ -89,8 +89,7 @@ final class UserProfile
             $user['birthday'] = $birthday;
         }
 
-        $this->appendLoyalty($user, $userId);
-
+        // Loyalty, site-specific email filters and extra profile fields: onUserProfileBuild.
         return $this->applyProfileEvent($user, $userId);
     }
 
@@ -212,48 +211,6 @@ final class UserProfile
         return $user;
     }
 
-    /**
-     * @param array<string, mixed> $user
-     */
-    private function appendLoyalty(array &$user, int $userId): void
-    {
-        $utils = \Dnk\PhpInterface\Utils::class;
-        if (!class_exists($utils)) {
-            return;
-        }
-
-        $user['bonuses'] = $this->number($utils::getAsproBonusBalance($userId));
-
-        $level = $utils::getUserBonusClientLevelDisplayData($userId);
-        $loyalty = [];
-        $title = trim((string) ($level['name'] ?? ''));
-        if ($title !== '') {
-            $loyalty['currentLevelTitle'] = $title;
-        }
-        if (
-            ($level['show_next_level'] ?? false) === true
-            && isset($level['next_level_cost'])
-            && is_numeric($level['next_level_cost'])
-        ) {
-            $loyalty['nextLevelDescription'] = 'Совершите покупку на '
-                . $this->number((float) $level['next_level_cost'])
-                . ' рублей до следующего уровня';
-        }
-        if ($loyalty !== []) {
-            $user['loyaltyProgram'] = $loyalty;
-        }
-    }
-
-    private function isTechnicalEmail(string $email): bool
-    {
-        $utils = \Dnk\PhpInterface\Utils::class;
-        if (class_exists($utils)) {
-            return $utils::isTechnicalBuyerEmail($email);
-        }
-
-        return preg_match('/^buyer[0-9]+/i', trim($email)) === 1;
-    }
-
     private function genderLabel(string $gender): ?string
     {
         $gender = strtoupper(trim($gender));
@@ -330,15 +287,5 @@ final class UserProfile
         }
 
         return $parsed;
-    }
-
-    private function number(float $value): int|float
-    {
-        $rounded = round($value, 2);
-        if (abs($rounded - round($rounded)) < 0.001) {
-            return (int) round($rounded);
-        }
-
-        return $rounded;
     }
 }

@@ -153,7 +153,7 @@ final class OrderCreator
             $this->gifts->notifyCalculated($order, $source, []);
             $this->syncPaymentSum($order, $payment);
             $this->notifyBeforeSave($order, $source);
-            // Basket::create() leaves fUserId null; aspro:bonus.calculate → getOrderableItems()
+            // Basket::create() leaves fUserId null; some discount handlers call getOrderableItems()
             // clones that basket without copying FUSER_ID, then BasketItem::onBeforeSave()
             // falls back to Fuser::getId(true) which is null in a stateless webhook.
             $this->bindBasketFUserId($order, $userId);

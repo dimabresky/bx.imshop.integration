@@ -176,14 +176,29 @@ final class PhoneOtp
             return 'Авторизация по телефону недоступна';
         }
 
-        if (Loader::includeModule('aspro.premier') && class_exists(\Aspro\Premier\PhoneAuth::class)) {
-            $options = \Aspro\Premier\PhoneAuth::getOptions();
-            if (is_array($options) && array_key_exists(3, $options) && !$options[3]) {
-                return 'Авторизация по телефону недоступна';
+        $event = new Event(Config::MODULE_ID, 'onOtpAvailabilityCheck', []);
+        $event->send();
+
+        $error = null;
+        foreach ($event->getResults() as $result) {
+            if (!$result instanceof EventResult || $result->getType() !== EventResult::SUCCESS) {
+                continue;
             }
+
+            $parameters = $result->getParameters();
+            if (!is_array($parameters) || !array_key_exists('ERROR', $parameters)) {
+                continue;
+            }
+
+            if (!is_string($parameters['ERROR'])) {
+                continue;
+            }
+
+            $message = trim($parameters['ERROR']);
+            $error = $message !== '' ? $message : null;
         }
 
-        return null;
+        return $error;
     }
 
     private function normalize(string $raw): string
@@ -437,14 +452,11 @@ final class PhoneOtp
 
     private function notifyRegistered(int $userId): void
     {
-        $class = \Dnk\PhpInterface\UserAddEvents::class;
-        if (!class_exists($class)) {
-            return;
-        }
-
         try {
-            $fields = ['USER_ID' => $userId, 'ID' => $userId];
-            $class::onAfterUserRegister($fields);
+            $event = new Event(Config::MODULE_ID, 'onUserRegistered', [
+                'USER_ID' => $userId,
+            ]);
+            $event->send();
         } catch (\Throwable $exception) {
             RequestLogger::error('otp-register-hook', [
                 'userId' => $userId,
@@ -456,14 +468,11 @@ final class PhoneOtp
 
     private function notifyAuthorized(int $userId): void
     {
-        $class = \Dnk\PhpInterface\UserAddEvents::class;
-        if (!class_exists($class)) {
-            return;
-        }
-
         try {
-            $fields = ['ID' => $userId];
-            $class::onAfterUserAuthorize($fields);
+            $event = new Event(Config::MODULE_ID, 'onUserAuthorized', [
+                'USER_ID' => $userId,
+            ]);
+            $event->send();
         } catch (\Throwable $exception) {
             RequestLogger::error('otp-authorize-hook', [
                 'userId' => $userId,
