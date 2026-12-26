@@ -27,4 +27,12 @@ $MESS['BX_IMSHOP_INTEGRATION_OPTIONS_STATUS_SYNC_TOKEN_HINT'] = 'Необяза�
 $MESS['BX_IMSHOP_INTEGRATION_OPTIONS_SAVED'] = 'Настройки сохранены.';
 $MESS['BX_IMSHOP_INTEGRATION_OPTIONS_TAB_MAIN'] = 'Настройки';
 $MESS['BX_IMSHOP_INTEGRATION_OPTIONS_TAB_STATUSES'] = 'Статусы';
-$MESS['BX_IMSHOP_INTEGRATION_OPTIONS_STATUSES_HINT'] = 'Входящий запрос отменяет заказ. Исходящая отправка передаёт код статуса Bitrix в нижнем регистре.';
+$MESS['BX_IMSHOP_INTEGRATION_OPTIONS_STATUSES_HINT'] = 'Входящий webhook отменяет заказ (`canceled` / `cancelled`). Исходящая отправка идёт только для отмеченных строк: код статуса Bitrix в нижнем регистре или код отмены. Сопоставление системных статусов IMSHOP хранит на своей стороне.';
+$MESS['BX_IMSHOP_INTEGRATION_OPTIONS_STATUS_MESSAGE_HINT'] = 'Пустой шаблон message подставляет название статуса Bitrix (для отмены — «Отменен»). Плейсхолдеры: #ORDER_ID#, #ACCOUNT_NUMBER#.';
+$MESS['BX_IMSHOP_INTEGRATION_OPTIONS_SALE_MISSING'] = 'Модуль Интернет-магазин не установлен. Настройка статусов недоступна.';
+$MESS['BX_IMSHOP_INTEGRATION_OPTIONS_STATUS_COL_STATUS'] = 'Статус Bitrix';
+$MESS['BX_IMSHOP_INTEGRATION_OPTIONS_STATUS_COL_CODE'] = 'Код в IMSHOP';
+$MESS['BX_IMSHOP_INTEGRATION_OPTIONS_STATUS_COL_SYNC'] = 'Отправлять';
+$MESS['BX_IMSHOP_INTEGRATION_OPTIONS_STATUS_COL_MESSAGE'] = 'Сообщение (message)';
+$MESS['BX_IMSHOP_INTEGRATION_OPTIONS_STATUS_CANCEL_ROW'] = 'Отмена заказа (CANCELED = Y)';
+$MESS['BX_IMSHOP_INTEGRATION_OPTIONS_STATUS_CANCEL_ROW_HINT'] = 'Стандартный флаг отмены Bitrix. Код по умолчанию — cn, сохраняется в нижнем регистре.';

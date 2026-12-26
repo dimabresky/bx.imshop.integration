@@ -9,6 +9,7 @@ use Bitrix\Main\Loader;
 use Bitrix\Main\Localization\Loc;
 use Bx\Imshop\Integration\Config;
 use Bx\Imshop\Integration\Sale\OrderStatusSync;
+use Bx\Imshop\Integration\Sale\StatusSyncSettings;
 
 global $APPLICATION;
 
@@ -50,6 +51,11 @@ if (
     Option::set($mid, 'status_sync_token', trim((string) ($_REQUEST['status_sync_token'] ?? '')));
     if (Loader::includeModule('sale')) {
         Option::set($mid, 'pickup_delivery_ids', implode(',', pickupDeliveryIdsFromRequest()));
+        $statusSyncPosted = $_REQUEST['status_sync'] ?? [];
+        StatusSyncSettings::saveFromRequest(
+            is_array($statusSyncPosted) ? $statusSyncPosted : [],
+            StatusSyncSettings::orderStatusNames()
+        );
     }
     if (Loader::includeModule('catalog')) {
         Option::set($mid, 'online_store_ids', implode(',', onlineStoreIdsFromRequest()));
@@ -72,6 +78,9 @@ $pickupDeliveryIds = array_fill_keys(Config::pickupDeliveryIds(), true);
 $deliveryServices = activeDeliveryServices();
 $onlineStoreIds = array_fill_keys(Config::onlineStoreIds(), true);
 $catalogStores = catalogStores();
+$saleLoaded = Loader::includeModule('sale');
+$orderStatuses = $saleLoaded ? StatusSyncSettings::orderStatusNames() : [];
+$statusSyncSettings = StatusSyncSettings::load();
 
 $APPLICATION->SetTitle((string) Loc::getMessage('BX_IMSHOP_INTEGRATION_OPTIONS_TITLE'));
 
@@ -200,6 +209,91 @@ $tabControl->Begin();
         <tr>
             <td colspan="2"><?= htmlspecialcharsbx((string) Loc::getMessage('BX_IMSHOP_INTEGRATION_OPTIONS_STATUSES_HINT')) ?></td>
         </tr>
+        <tr>
+            <td colspan="2"><?= htmlspecialcharsbx((string) Loc::getMessage('BX_IMSHOP_INTEGRATION_OPTIONS_STATUS_MESSAGE_HINT')) ?></td>
+        </tr>
+        <?php if (!$saleLoaded) { ?>
+            <tr>
+                <td colspan="2"><?= htmlspecialcharsbx((string) Loc::getMessage('BX_IMSHOP_INTEGRATION_OPTIONS_SALE_MISSING')) ?></td>
+            </tr>
+        <?php } else { ?>
+            <tr>
+                <td colspan="2">
+                    <table class="internal" style="width:100%;">
+                        <tr class="heading">
+                            <td><?= htmlspecialcharsbx((string) Loc::getMessage('BX_IMSHOP_INTEGRATION_OPTIONS_STATUS_COL_STATUS')) ?></td>
+                            <td><?= htmlspecialcharsbx((string) Loc::getMessage('BX_IMSHOP_INTEGRATION_OPTIONS_STATUS_COL_CODE')) ?></td>
+                            <td><?= htmlspecialcharsbx((string) Loc::getMessage('BX_IMSHOP_INTEGRATION_OPTIONS_STATUS_COL_SYNC')) ?></td>
+                            <td><?= htmlspecialcharsbx((string) Loc::getMessage('BX_IMSHOP_INTEGRATION_OPTIONS_STATUS_COL_MESSAGE')) ?></td>
+                        </tr>
+                        <?php
+                        $cancel = $statusSyncSettings['cancel'];
+                        $cancelCode = (string) $cancel['code'];
+                        $cancelMessage = (string) $cancel['message'];
+                        $cancelEnabled = !empty($cancel['enabled']);
+                        ?>
+                        <tr>
+                            <td>
+                                <?= htmlspecialcharsbx((string) Loc::getMessage('BX_IMSHOP_INTEGRATION_OPTIONS_STATUS_CANCEL_ROW')) ?>
+                                <div><?= htmlspecialcharsbx((string) Loc::getMessage('BX_IMSHOP_INTEGRATION_OPTIONS_STATUS_CANCEL_ROW_HINT')) ?></div>
+                            </td>
+                            <td>
+                                <input
+                                    type="text"
+                                    name="status_sync[cancel][code]"
+                                    value="<?= htmlspecialcharsbx($cancelCode) ?>"
+                                    size="8"
+                                    maxlength="<?= (int) StatusSyncSettings::CODE_MAX ?>"
+                                >
+                            </td>
+                            <td>
+                                <input type="checkbox" name="status_sync[cancel][enabled]" value="Y"<?= $cancelEnabled ? ' checked' : '' ?>>
+                            </td>
+                            <td>
+                                <input
+                                    type="text"
+                                    name="status_sync[cancel][message]"
+                                    value="<?= htmlspecialcharsbx($cancelMessage) ?>"
+                                    size="50"
+                                    maxlength="<?= (int) StatusSyncSettings::MESSAGE_MAX ?>"
+                                    placeholder="<?= htmlspecialcharsbx(StatusSyncSettings::CANCEL_FALLBACK_MESSAGE) ?>"
+                                >
+                            </td>
+                        </tr>
+                        <?php foreach ($orderStatuses as $statusId => $statusName) {
+                            $row = $statusSyncSettings['statuses'][$statusId] ?? ['enabled' => false, 'message' => ''];
+                            $enabled = !empty($row['enabled']);
+                            $message = (string) ($row['message'] ?? '');
+                            ?>
+                            <tr>
+                                <td>
+                                    <?= htmlspecialcharsbx((string) $statusId) ?>
+                                    <div><?= htmlspecialcharsbx((string) $statusName) ?></div>
+                                </td>
+                                <td><?= htmlspecialcharsbx(mb_strtolower((string) $statusId)) ?></td>
+                                <td>
+                                    <input
+                                        type="checkbox"
+                                        name="status_sync[statuses][<?= htmlspecialcharsbx((string) $statusId) ?>][enabled]"
+                                        value="Y"<?= $enabled ? ' checked' : '' ?>
+                                    >
+                                </td>
+                                <td>
+                                    <input
+                                        type="text"
+                                        name="status_sync[statuses][<?= htmlspecialcharsbx((string) $statusId) ?>][message]"
+                                        value="<?= htmlspecialcharsbx($message) ?>"
+                                        size="50"
+                                        maxlength="<?= (int) StatusSyncSettings::MESSAGE_MAX ?>"
+                                        placeholder="<?= htmlspecialcharsbx((string) $statusName) ?>"
+                                    >
+                                </td>
+                            </tr>
+                        <?php } ?>
+                    </table>
+                </td>
+            </tr>
+        <?php } ?>
     <?php $tabControl->Buttons(); ?>
     <input type="submit" name="Update" value="<?= htmlspecialcharsbx((string) Loc::getMessage('MAIN_SAVE')) ?>" class="adm-btn-save">
     <?php $tabControl->End(); ?>

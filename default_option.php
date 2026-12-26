@@ -13,4 +13,7 @@ $bx_imshop_integration_default_option = [
     'stores_require_all_products' => 'N',
     'status_sync_url' => '',
     'status_sync_token' => '',
+    'status_sync_settings' => '',
+    'status_handler' => 'N',
+    'status_handler_canceled' => 'N',
 ];

@@ -3,6 +3,8 @@
 namespace Bx\Imshop\Integration\Sale;
 
 use Bitrix\Main\Application;
+use Bitrix\Main\Event;
+use Bitrix\Main\EventResult;
 use Bitrix\Main\Loader;
 use Bitrix\Sale\BasketItem;
 use Bitrix\Sale\Internals\StatusLangTable;
@@ -165,7 +167,41 @@ final class OrderHistory
             'publicPaymentDetails' => $this->payment($order),
         ];
 
-        return $row;
+        return $this->applyItemEvent($order, $row);
+    }
+
+    /**
+     * Last successful ITEM array replaces the history row for this order.
+     *
+     * @param array<string, mixed> $item
+     * @return array<string, mixed>
+     */
+    private function applyItemEvent(Order $order, array $item): array
+    {
+        $event = new Event(Config::MODULE_ID, 'onOrderHistoryItemBuild', [
+            'ORDER' => $order,
+            'ITEM' => $item,
+        ]);
+        $event->send();
+
+        foreach ($event->getResults() as $result) {
+            if (!$result instanceof EventResult || $result->getType() !== EventResult::SUCCESS) {
+                continue;
+            }
+
+            $parameters = $result->getParameters();
+            if (
+                !is_array($parameters)
+                || !isset($parameters['ITEM'])
+                || !is_array($parameters['ITEM'])
+            ) {
+                continue;
+            }
+
+            $item = $parameters['ITEM'];
+        }
+
+        return $item;
     }
 
     /**

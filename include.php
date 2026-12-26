@@ -27,6 +27,7 @@ use Bx\Imshop\Integration\Sale\OrderCreator;
 use Bx\Imshop\Integration\Sale\OrderHistory;
 use Bx\Imshop\Integration\Sale\OrderStatusSync;
 use Bx\Imshop\Integration\Sale\PaymentCalculator;
+use Bx\Imshop\Integration\Sale\StatusSyncSettings;
 use Bx\Imshop\Integration\Sale\StoreStockFilter;
 use Bx\Imshop\Integration\User\OrderBuyer;
 use Bx\Imshop\Integration\User\PhoneCode;
@@ -91,6 +92,7 @@ Loader::registerAutoLoadClasses(
         OrderCreator::class => 'lib/Sale/OrderCreator.php',
         OrderHistory::class => 'lib/Sale/OrderHistory.php',
         OrderStatusSync::class => 'lib/Sale/OrderStatusSync.php',
+        StatusSyncSettings::class => 'lib/Sale/StatusSyncSettings.php',
         OrderBuyer::class => 'lib/User/OrderBuyer.php',
         PhoneCode::class => 'lib/User/PhoneCode.php',
         PhoneUserFinder::class => 'lib/User/PhoneUserFinder.php',
@@ -112,4 +114,12 @@ if (Option::get('bx.imshop.integration', 'status_map_dropped', 'N') !== 'Y') {
         $connection->dropTable('b_bx_imshop_order_status');
     }
     Option::set('bx.imshop.integration', 'status_map_dropped', 'Y');
+}
+
+// Already-installed modules only had OnSaleStatusOrderChange. Register cancel sync once.
+if (
+    Option::get('bx.imshop.integration', 'status_handler', 'N') === 'Y'
+    && Option::get('bx.imshop.integration', 'status_handler_canceled', 'N') !== 'Y'
+) {
+    OrderStatusSync::installHandler();
 }
