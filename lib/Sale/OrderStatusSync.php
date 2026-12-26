@@ -5,6 +5,7 @@ namespace Bx\Imshop\Integration\Sale;
 use Bitrix\Main\Config\Option;
 use Bitrix\Main\Event;
 use Bitrix\Main\EventManager;
+use Bitrix\Main\EventResult;
 use Bitrix\Main\Loader;
 use Bitrix\Main\Web\HttpClient;
 use Bitrix\Main\Web\Json;
@@ -17,7 +18,8 @@ use Bx\Imshop\Integration\Http\RequestException;
 use Bx\Imshop\Integration\Http\RequestLogger;
 
 /**
- * Inbound POST cancels the order. A site status change is posted to IMSHOP when the sync URL is set.
+ * Inbound POST cancels the order by default. Site status and cancel changes
+ * are posted to IMSHOP when enabled in the statuses settings.
  */
 final class OrderStatusSync
 {
@@ -64,15 +66,36 @@ final class OrderStatusSync
         if ($code === '') {
             throw new RequestException('Не передан статус', 400);
         }
-        if ($code !== 'canceled') {
-            throw new RequestException('Поддерживается только отмена заказа', 200);
-        }
 
         $order = $this->find($id);
         if ($order === null) {
             throw new RequestException('Заказ не найден', 200);
         }
 
+        $isCancel = StatusSyncSettings::isCancelRequestCode($code);
+        $response = null;
+        if ($isCancel) {
+            $response = $this->cancelOrder($order, $payload);
+        }
+
+        $response = $this->applyIncomingEvent($order, $payload, $response);
+        if (!is_array($response)) {
+            if ($isCancel) {
+                throw new RequestException('Не удалось изменить статус заказа', 200);
+            }
+
+            throw new RequestException('Поддерживается только отмена заказа', 200);
+        }
+
+        return $response;
+    }
+
+    /**
+     * @param array<string, mixed> $payload
+     * @return array<string, mixed>
+     */
+    private function cancelOrder(Order $order, array $payload): array
+    {
         if ((string) $order->getField('CANCELED') !== 'Y') {
             if (!self::canCancel($order)) {
                 throw new RequestException('Не удалось отменить заказ', 200);
@@ -91,12 +114,11 @@ final class OrderStatusSync
             }
         }
 
-        $statusId = (string) $order->getField('STATUS_ID');
         $response = [
             'success' => true,
-            'status' => mb_strtolower($statusId),
+            'status' => StatusSyncSettings::cancelCode(),
         ];
-        $message = $this->statusName($statusId);
+        $message = StatusSyncSettings::renderCancelMessage($order);
         if ($message !== '') {
             $response['message'] = $message;
         }
@@ -105,29 +127,89 @@ final class OrderStatusSync
     }
 
     /**
-     * Persistent sale handler. Bitrix loads this module when the order status changes.
+     * Last successful RESPONSE array replaces the webhook answer.
+     * Site handlers use this for non-cancel IMSHOP statuses or to override cancel.
+     *
+     * @param array<string, mixed> $payload
+     * @param array<string, mixed>|null $response
+     * @return array<string, mixed>|null
+     */
+    private function applyIncomingEvent(Order $order, array $payload, ?array $response): ?array
+    {
+        $event = new Event(Config::MODULE_ID, 'onOrderStatusIncoming', [
+            'ORDER' => $order,
+            'PAYLOAD' => $payload,
+            'RESPONSE' => $response,
+        ]);
+        $event->send();
+
+        foreach ($event->getResults() as $result) {
+            if (!$result instanceof EventResult || $result->getType() !== EventResult::SUCCESS) {
+                continue;
+            }
+
+            $parameters = $result->getParameters();
+            if (!is_array($parameters) || !array_key_exists('RESPONSE', $parameters)) {
+                continue;
+            }
+
+            $next = $parameters['RESPONSE'];
+            if ($next === null) {
+                $response = null;
+                continue;
+            }
+            if (is_array($next)) {
+                $response = $next;
+            }
+        }
+
+        return $response;
+    }
+
+    /**
+     * Persistent sale handlers. Bitrix loads this module when the order changes.
+     * Re-registering is safe and upgrades already-installed modules.
      */
     public static function installHandler(): void
     {
-        EventManager::getInstance()->registerEventHandler(
+        $manager = EventManager::getInstance();
+        $manager->registerEventHandler(
             'sale',
             'OnSaleStatusOrderChange',
             Config::MODULE_ID,
             self::class,
             'onSaleStatusOrderChange'
         );
+        $manager->registerEventHandler(
+            'sale',
+            'OnSaleOrderCanceled',
+            Config::MODULE_ID,
+            self::class,
+            'onSaleOrderCanceled'
+        );
         Option::set(Config::MODULE_ID, 'status_handler', 'Y');
+        Option::set(Config::MODULE_ID, 'status_handler_canceled', 'Y');
     }
 
     public static function uninstallHandler(): void
     {
-        EventManager::getInstance()->unRegisterEventHandler(
+        $manager = EventManager::getInstance();
+        $manager->unRegisterEventHandler(
             'sale',
             'OnSaleStatusOrderChange',
             Config::MODULE_ID,
             self::class,
             'onSaleStatusOrderChange'
         );
+        $manager->unRegisterEventHandler(
+            'sale',
+            'OnSaleOrderCanceled',
+            Config::MODULE_ID,
+            self::class,
+            'onSaleOrderCanceled'
+        );
+        Option::set(Config::MODULE_ID, 'status_handler', 'N');
+        Option::set(Config::MODULE_ID, 'status_handler_canceled', 'N');
     }
 
     public static function onSaleStatusOrderChange(Event $event): void
@@ -148,10 +230,60 @@ final class OrderStatusSync
         if ($statusId === '') {
             return;
         }
+        if (!StatusSyncSettings::isStatusEnabled($statusId)) {
+            return;
+        }
 
+        // Status changes always send the status code. Cancel payloads belong to OnSaleOrderCanceled.
+        self::pushSafely($order, $statusId, false);
+    }
+
+    public static function onSaleOrderCanceled(Event $event): void
+    {
+        if (self::$pushing || self::$applying || !Config::isEnabled()) {
+            return;
+        }
+
+        $order = $event->getParameter('ENTITY');
+        if (!$order instanceof Order) {
+            return;
+        }
+        if ((string) $order->getField('LID') !== Config::getSiteId()) {
+            return;
+        }
+
+        // Official docs expose ENTITY only; VALUE is read when Sale provides it.
+        $value = $event->getParameter('VALUE');
+        if (!is_string($value) || ($value !== 'Y' && $value !== 'N')) {
+            $value = (string) $order->getField('CANCELED');
+        }
+
+        if ($value === 'Y') {
+            if (!StatusSyncSettings::isCancelEnabled()) {
+                return;
+            }
+            self::pushSafely($order, '', true);
+
+            return;
+        }
+
+        if ($value !== 'N') {
+            return;
+        }
+
+        $statusId = trim((string) $order->getField('STATUS_ID'));
+        if ($statusId === '' || !StatusSyncSettings::isStatusEnabled($statusId)) {
+            return;
+        }
+
+        self::pushSafely($order, $statusId, false);
+    }
+
+    private static function pushSafely(Order $order, string $statusId, bool $canceled): void
+    {
         self::$pushing = true;
         try {
-            (new self())->push($order, $statusId);
+            (new self())->push($order, $statusId, $canceled);
         } catch (\Throwable $exception) {
             RequestLogger::error('status-sync', [
                 'orderId' => $order->getId(),
@@ -163,7 +295,7 @@ final class OrderStatusSync
         }
     }
 
-    private function push(Order $order, string $statusId): void
+    private function push(Order $order, string $statusId, bool $canceled): void
     {
         $url = Config::statusSyncUrl();
         if ($url === '') {
@@ -178,10 +310,21 @@ final class OrderStatusSync
             return;
         }
 
-        $message = $this->statusName($statusId);
+        if ($canceled) {
+            $code = StatusSyncSettings::cancelCode();
+            $message = StatusSyncSettings::renderCancelMessage($order);
+        } else {
+            $code = mb_strtolower($statusId);
+            $message = StatusSyncSettings::renderStatusMessage(
+                $order,
+                $statusId,
+                $this->statusName($statusId)
+            );
+        }
+
         $body = [
             'id' => (string) $order->getId(),
-            'code' => mb_strtolower($statusId),
+            'code' => $code,
         ];
         if ($message !== '') {
             $body['message'] = $message;
@@ -205,6 +348,14 @@ final class OrderStatusSync
             ];
         }
 
+        $send = true;
+        $built = $this->applySyncBuildEvent($order, $statusId, $canceled, $body, $send);
+        $body = $built['PAYLOAD'];
+        $send = $built['SEND'];
+        if (!$send || !is_array($body)) {
+            return;
+        }
+
         $client = new HttpClient([
             'socketTimeout' => 10,
             'streamTimeout' => 10,
@@ -226,6 +377,51 @@ final class OrderStatusSync
                 'status' => $statusCode,
             ]);
         }
+    }
+
+    /**
+     * Last successful PAYLOAD / SEND replace the outbound request.
+     *
+     * @param array<string, mixed> $payload
+     * @return array{PAYLOAD: array<string, mixed>, SEND: bool}
+     */
+    private function applySyncBuildEvent(
+        Order $order,
+        string $statusId,
+        bool $canceled,
+        array $payload,
+        bool $send,
+    ): array {
+        $event = new Event(Config::MODULE_ID, 'onOrderStatusSyncBuild', [
+            'ORDER' => $order,
+            'STATUS_ID' => $statusId !== '' ? $statusId : (string) $order->getField('STATUS_ID'),
+            'CANCELED' => $canceled ? 'Y' : 'N',
+            'PAYLOAD' => $payload,
+            'SEND' => $send,
+        ]);
+        $event->send();
+
+        foreach ($event->getResults() as $result) {
+            if (!$result instanceof EventResult || $result->getType() !== EventResult::SUCCESS) {
+                continue;
+            }
+
+            $parameters = $result->getParameters();
+            if (!is_array($parameters)) {
+                continue;
+            }
+            if (isset($parameters['PAYLOAD']) && is_array($parameters['PAYLOAD'])) {
+                $payload = $parameters['PAYLOAD'];
+            }
+            if (array_key_exists('SEND', $parameters)) {
+                $send = StatusSyncSettings::toBool($parameters['SEND']);
+            }
+        }
+
+        return [
+            'PAYLOAD' => $payload,
+            'SEND' => $send,
+        ];
     }
 
     /**
