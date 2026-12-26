@@ -33,6 +33,7 @@ use Bx\Imshop\Integration\User\OrderBuyer;
 use Bx\Imshop\Integration\User\PhoneCode;
 use Bx\Imshop\Integration\User\PhoneOtp;
 use Bx\Imshop\Integration\User\PhoneUserFinder;
+use Bx\Imshop\Integration\User\TechnicalEmail;
 use Bx\Imshop\Integration\User\UserAccount;
 use Bx\Imshop\Integration\User\UserProfile;
 use Bx\Imshop\Integration\Webhook\BasketWebhook;
@@ -97,6 +98,7 @@ Loader::registerAutoLoadClasses(
         PhoneCode::class => 'lib/User/PhoneCode.php',
         PhoneUserFinder::class => 'lib/User/PhoneUserFinder.php',
         PhoneOtp::class => 'lib/User/PhoneOtp.php',
+        TechnicalEmail::class => 'lib/User/TechnicalEmail.php',
         UserAccount::class => 'lib/User/UserAccount.php',
         UserProfile::class => 'lib/User/UserProfile.php',
         OtpConfirmWebhook::class => 'lib/Webhook/OtpConfirmWebhook.php',

@@ -18,7 +18,7 @@ use Bx\Imshop\Integration\Http\RequestException;
 /**
  * Basket total after Bitrix catalog prices, sale basket rules and gift rules.
  * The order stays in memory. IMSHOP gift cards are not applied.
- * bonuses.canSpend is the Aspro spend limit. The balance is not written off.
+ * bonuses.canSpend comes from onBasketCalculated BONUS_QUOTE. The balance is not written off.
  */
 final class BasketCalculator
 {
@@ -205,7 +205,6 @@ final class BasketCalculator
         $this->applyPayment($order, $payload);
         $order->doFinalAction(true);
 
-        $quote = $this->bonusQuote($order, $payload);
         $lines = [];
         $extras = [];
         $basket = $order->getBasket();
@@ -213,12 +212,14 @@ final class BasketCalculator
             return [
                 'lines' => $lines,
                 'extras' => $extras,
-                'canSpend' => is_array($quote) ? (float) $quote['canSpend'] : null,
+                'canSpend' => null,
                 'gifts' => ['groups' => [], 'lines' => []],
             ];
         }
 
-        $gifts = $this->gifts->notifyCalculated($order, $payload, $groups);
+        $notified = $this->gifts->notifyCalculated($order, $payload, $groups);
+        $gifts = $notified['gifts'];
+        $quote = $notified['bonusQuote'];
 
         /** @var BasketItem $basketItem */
         foreach ($basket as $basketItem) {
@@ -591,22 +592,6 @@ final class BasketCalculator
     }
 
     /**
-     * @param array<string, mixed> $payload
-     * @return array{canSpend: float, lines: array<int, float>}|null
-     */
-    private function bonusQuote(Order $order, array $payload): ?array
-    {
-        $service = \Dnk\PhpInterface\BasketBonusService::class;
-        if (!class_exists($service)) {
-            return null;
-        }
-
-        $quote = $service::quote($order, $this->authorizedBonuses($payload));
-
-        return is_array($quote) ? $quote : null;
-    }
-
-    /**
      * @param array<string, mixed> $line
      * @param array{canSpend: float, lines: array<int, float>}|null $quote
      * @return array<string, mixed>
@@ -633,21 +618,6 @@ final class BasketCalculator
         ];
 
         return $line;
-    }
-
-    /**
-     * @param array<string, mixed> $payload
-     */
-    private function authorizedBonuses(array $payload): float
-    {
-        $raw = $payload['authorizedBonuses'] ?? 0;
-        if (!is_numeric($raw)) {
-            return 0.0;
-        }
-
-        $amount = (float) $raw;
-
-        return $amount > 0 ? $amount : 0.0;
     }
 
     /**

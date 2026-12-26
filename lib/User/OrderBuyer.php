@@ -2,6 +2,7 @@
 
 namespace Bx\Imshop\Integration\User;
 
+use Bitrix\Main\Event;
 use Bitrix\Main\UserTable;
 use Bx\Imshop\Integration\Config;
 use Bx\Imshop\Integration\Http\RequestException;
@@ -132,7 +133,7 @@ final class OrderBuyer
 
     private function acceptableEmail(string $email): string
     {
-        if ($email === '' || !check_email($email) || $this->isTechnicalEmail($email)) {
+        if ($email === '' || !check_email($email) || TechnicalEmail::matches($email)) {
             return '';
         }
 
@@ -146,16 +147,6 @@ final class OrderBuyer
         $taken = str_contains($text, 'уже существует') || str_contains($text, 'already exist');
 
         return $mentionsEmail && $taken;
-    }
-
-    private function isTechnicalEmail(string $email): bool
-    {
-        $utils = \Dnk\PhpInterface\Utils::class;
-        if (class_exists($utils)) {
-            return $utils::isTechnicalBuyerEmail($email);
-        }
-
-        return preg_match('/^buyer[0-9]+/i', trim($email)) === 1;
     }
 
     /**
@@ -209,14 +200,11 @@ final class OrderBuyer
 
     private function notifyRegistered(int $userId): void
     {
-        $class = \Dnk\PhpInterface\UserAddEvents::class;
-        if (!class_exists($class)) {
-            return;
-        }
-
         try {
-            $fields = ['USER_ID' => $userId, 'ID' => $userId];
-            $class::onAfterUserRegister($fields);
+            $event = new Event(Config::MODULE_ID, 'onOrderBuyerCreated', [
+                'USER_ID' => $userId,
+            ]);
+            $event->send();
         } catch (\Throwable $exception) {
             RequestLogger::error('order-buyer-register-hook', [
                 'userId' => $userId,
