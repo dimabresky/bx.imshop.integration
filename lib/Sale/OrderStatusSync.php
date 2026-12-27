@@ -134,7 +134,7 @@ final class OrderStatusSync
      * @param array<string, mixed>|null $response
      * @return array<string, mixed>|null
      */
-    private function applyIncomingEvent(Order $order, array $payload, ?array $response): ?array
+    public function applyIncomingEvent(Order $order, array $payload, ?array $response): ?array
     {
         $event = new Event(Config::MODULE_ID, 'onOrderStatusIncoming', [
             'ORDER' => $order,
@@ -143,6 +143,15 @@ final class OrderStatusSync
         ]);
         $event->send();
 
+        return self::mergeIncomingResponse($event, $response);
+    }
+
+    /**
+     * @param array<string, mixed>|null $response
+     * @return array<string, mixed>|null
+     */
+    public static function mergeIncomingResponse(Event $event, ?array $response): ?array
+    {
         foreach ($event->getResults() as $result) {
             if (!$result instanceof EventResult || $result->getType() !== EventResult::SUCCESS) {
                 continue;
@@ -310,7 +319,7 @@ final class OrderStatusSync
         if ($url === '') {
             return;
         }
-        if (preg_match('#^https://#i', $url) !== 1) {
+        if (!self::isHttpsSyncUrl($url)) {
             RequestLogger::warning('status-sync', [
                 'orderId' => $order->getId(),
                 'message' => 'URL синхронизации должен начинаться с https://',
@@ -394,7 +403,7 @@ final class OrderStatusSync
      * @param array<string, mixed> $payload
      * @return array{PAYLOAD: array<string, mixed>, SEND: bool}
      */
-    private function applySyncBuildEvent(
+    public function applySyncBuildEvent(
         Order $order,
         string $statusId,
         bool $canceled,
@@ -410,6 +419,15 @@ final class OrderStatusSync
         ]);
         $event->send();
 
+        return self::mergeSyncBuildResults($event, $payload, $send);
+    }
+
+    /**
+     * @param array<string, mixed> $payload
+     * @return array{PAYLOAD: array<string, mixed>, SEND: bool}
+     */
+    public static function mergeSyncBuildResults(Event $event, array $payload, bool $send): array
+    {
         foreach ($event->getResults() as $result) {
             if (!$result instanceof EventResult || $result->getType() !== EventResult::SUCCESS) {
                 continue;
@@ -431,6 +449,14 @@ final class OrderStatusSync
             'PAYLOAD' => $payload,
             'SEND' => $send,
         ];
+    }
+
+    /**
+     * Outbound status sync accepts HTTPS URLs only.
+     */
+    public static function isHttpsSyncUrl(string $url): bool
+    {
+        return preg_match('#^https://#i', $url) === 1;
     }
 
     /**
