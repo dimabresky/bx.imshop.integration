@@ -56,3 +56,13 @@ Origin: `https://github.com/dimabresky/bx.imshop.integration.git`.
 | `onPickupLocationsBuild` | `DELIVERY_ID`, `DELIVERY_CLASS`, `DELIVERY_NAME`, `LOCATIONS`, `CITY`, `LOCATION_CODE`, `PRICE`, `MIN`, `TIME_LABEL`, `LAT`, `LON`, `ORDER` | `LOCATIONS` — замена списка точек |
 
 Сайт-специфичная логика (бонусы, лояльность, Aspro OTP, хуки `UserAddEvents`) живёт в `local/php_interface/`: подпишитесь на события выше. Для бывшего `onAfterUserRegister` нужны оба события — `onUserRegistered` (OTP) и `onOrderBuyerCreated` (оформление заказа).
+
+## Тесты
+
+Локальный прогон без Bitrix и без Composer (нужны PHP с расширениями `mbstring` и `json`):
+
+```bash
+php tests/run.php
+```
+
+Раннер подключает минимальные D7-stubs из `tests/stubs/` и гоняет `tests/*Test.php`. CI на GitHub Actions повторяет `php -l` по всем `.php` и этот же прогон.

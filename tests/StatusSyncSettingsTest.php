@@ -1,7 +1,7 @@
 <?php
 
 /**
- * Lightweight tests for status sync settings helpers (no Bitrix runtime).
+ * Status sync settings helpers (pure, no Bitrix DB).
  */
 
 declare(strict_types=1);
@@ -9,43 +9,37 @@ declare(strict_types=1);
 namespace Bx\Imshop\Integration\Tests;
 
 use Bx\Imshop\Integration\Sale\StatusSyncSettings;
+use Bx\Imshop\Integration\Tests\Support\TestCase;
 
-require_once dirname(__DIR__) . '/lib/Sale/StatusSyncSettings.php';
-
-final class StatusSyncSettingsTest
+final class StatusSyncSettingsTest extends TestCase
 {
-    private int $passed = 0;
-
-    private int $failed = 0;
-
-    public function run(): int
+    protected function cases(): array
     {
-        $this->testNormalizeDefaults();
-        $this->testNormalizeStatusesAndCancel();
-        $this->testNormalizeCancelCode();
-        $this->testIsCancelRequestCode();
-        $this->testRenderTemplateFallbacksAndPlaceholders();
-        $this->testMessageMaxLength();
-        $this->testToBool();
-
-        echo "Passed: {$this->passed}; Failed: {$this->failed}\n";
-
-        return $this->failed === 0 ? 0 : 1;
+        return [
+            'testNormalizeDefaults',
+            'testNormalizeStatusesAndCancel',
+            'testNormalizeCancelCode',
+            'testIsCancelRequestCode',
+            'testRenderTemplateFallbacksAndPlaceholders',
+            'testMessageMaxLength',
+            'testToBool',
+        ];
     }
 
-    private function testNormalizeDefaults(): void
+    protected function testNormalizeDefaults(): void
     {
         $normalized = StatusSyncSettings::normalize([]);
-        $this->assertTrue($normalized['cancel']['enabled'] === false, 'cancel disabled by default');
-        $this->assertTrue(
-            $normalized['cancel']['code'] === StatusSyncSettings::DEFAULT_CANCEL_CODE,
+        $this->assertSame(false, $normalized['cancel']['enabled'], 'cancel disabled by default');
+        $this->assertSame(
+            StatusSyncSettings::DEFAULT_CANCEL_CODE,
+            $normalized['cancel']['code'],
             'default cancel code is cn'
         );
-        $this->assertTrue($normalized['cancel']['message'] === '', 'empty cancel message by default');
-        $this->assertTrue($normalized['statuses'] === [], 'no statuses by default');
+        $this->assertSame('', $normalized['cancel']['message'], 'empty cancel message by default');
+        $this->assertSame([], $normalized['statuses'], 'no statuses by default');
     }
 
-    private function testNormalizeStatusesAndCancel(): void
+    protected function testNormalizeStatusesAndCancel(): void
     {
         $normalized = StatusSyncSettings::normalize([
             'statuses' => [
@@ -60,39 +54,32 @@ final class StatusSyncSettingsTest
             ],
         ]);
 
-        $this->assertTrue($normalized['statuses']['N']['enabled'] === true, 'status N enabled');
-        $this->assertTrue(
-            $normalized['statuses']['N']['message'] === 'Order #ORDER_ID#',
-            'status message trimmed'
-        );
-        $this->assertTrue($normalized['statuses']['F']['enabled'] === false, 'status F disabled');
+        $this->assertSame(true, $normalized['statuses']['N']['enabled'], 'status N enabled');
+        $this->assertSame('Order #ORDER_ID#', $normalized['statuses']['N']['message'], 'status message trimmed');
+        $this->assertSame(false, $normalized['statuses']['F']['enabled'], 'status F disabled');
         $this->assertTrue(!isset($normalized['statuses']['']), 'empty status id dropped');
-        $this->assertTrue($normalized['cancel']['enabled'] === true, 'cancel enabled');
-        $this->assertTrue($normalized['cancel']['code'] === 'cn', 'cancel code lowercased');
-        $this->assertTrue(
-            $normalized['cancel']['message'] === 'Canceled #ACCOUNT_NUMBER#',
+        $this->assertSame(true, $normalized['cancel']['enabled'], 'cancel enabled');
+        $this->assertSame('cn', $normalized['cancel']['code'], 'cancel code lowercased');
+        $this->assertSame(
+            'Canceled #ACCOUNT_NUMBER#',
+            $normalized['cancel']['message'],
             'cancel message kept'
         );
     }
 
-    private function testNormalizeCancelCode(): void
+    protected function testNormalizeCancelCode(): void
     {
-        $this->assertTrue(
-            StatusSyncSettings::normalizeCancelCode('') === 'cn',
-            'empty cancel code falls back to cn'
-        );
-        $this->assertTrue(
-            StatusSyncSettings::normalizeCancelCode('AbC') === 'abc',
-            'cancel code lowercased'
-        );
+        $this->assertSame('cn', StatusSyncSettings::normalizeCancelCode(''), 'empty cancel code falls back to cn');
+        $this->assertSame('abc', StatusSyncSettings::normalizeCancelCode('AbC'), 'cancel code lowercased');
         $long = str_repeat('x', StatusSyncSettings::CODE_MAX + 5);
-        $this->assertTrue(
-            mb_strlen(StatusSyncSettings::normalizeCancelCode($long)) === StatusSyncSettings::CODE_MAX,
+        $this->assertSame(
+            StatusSyncSettings::CODE_MAX,
+            mb_strlen(StatusSyncSettings::normalizeCancelCode($long)),
             'cancel code clipped'
         );
     }
 
-    private function testIsCancelRequestCode(): void
+    protected function testIsCancelRequestCode(): void
     {
         $this->assertTrue(StatusSyncSettings::isCancelRequestCode('canceled'), 'canceled');
         $this->assertTrue(StatusSyncSettings::isCancelRequestCode(' cancelled '), 'cancelled trimmed');
@@ -102,32 +89,35 @@ final class StatusSyncSettingsTest
         $this->assertTrue(!StatusSyncSettings::isCancelRequestCode('cn'), 'cn is outbound cancel code, not inbound');
     }
 
-    private function testRenderTemplateFallbacksAndPlaceholders(): void
+    protected function testRenderTemplateFallbacksAndPlaceholders(): void
     {
         $placeholders = [
             '#ORDER_ID#' => '42',
             '#ACCOUNT_NUMBER#' => 'A-42',
         ];
 
-        $this->assertTrue(
-            StatusSyncSettings::renderTemplate('', $placeholders, 'Отменен') === 'Отменен',
+        $this->assertSame(
+            'Отменен',
+            StatusSyncSettings::renderTemplate('', $placeholders, 'Отменен'),
             'empty template uses fallback'
         );
-        $this->assertTrue(
+        $this->assertSame(
+            'Заказ 42 / A-42',
             StatusSyncSettings::renderTemplate(
                 'Заказ #ORDER_ID# / #ACCOUNT_NUMBER#',
                 $placeholders,
                 'Отменен'
-            ) === 'Заказ 42 / A-42',
+            ),
             'placeholders replaced'
         );
-        $this->assertTrue(
-            StatusSyncSettings::renderTemplate('   ', $placeholders, '') === '',
+        $this->assertSame(
+            '',
+            StatusSyncSettings::renderTemplate('   ', $placeholders, ''),
             'empty template and fallback stay empty'
         );
     }
 
-    private function testMessageMaxLength(): void
+    protected function testMessageMaxLength(): void
     {
         $long = str_repeat('м', StatusSyncSettings::MESSAGE_MAX + 10);
         $normalized = StatusSyncSettings::normalize([
@@ -141,40 +131,27 @@ final class StatusSyncSettingsTest
             ],
         ]);
 
-        $this->assertTrue(
-            mb_strlen($normalized['statuses']['N']['message']) === StatusSyncSettings::MESSAGE_MAX,
+        $this->assertSame(
+            StatusSyncSettings::MESSAGE_MAX,
+            mb_strlen($normalized['statuses']['N']['message']),
             'status message clipped'
         );
-        $this->assertTrue(
-            mb_strlen($normalized['cancel']['message']) === StatusSyncSettings::MESSAGE_MAX,
+        $this->assertSame(
+            StatusSyncSettings::MESSAGE_MAX,
+            mb_strlen($normalized['cancel']['message']),
             'cancel message clipped'
         );
     }
 
-    private function testToBool(): void
+    protected function testToBool(): void
     {
-        $this->assertTrue(StatusSyncSettings::toBool(true) === true, 'bool true');
-        $this->assertTrue(StatusSyncSettings::toBool(false) === false, 'bool false');
-        $this->assertTrue(StatusSyncSettings::toBool('Y') === true, 'string Y');
-        $this->assertTrue(StatusSyncSettings::toBool('N') === false, 'string N is false');
-        $this->assertTrue(StatusSyncSettings::toBool('false') === false, 'string false is false');
-        $this->assertTrue(StatusSyncSettings::toBool('1') === true, 'string 1');
-        $this->assertTrue(StatusSyncSettings::toBool(1) === true, 'int 1');
-        $this->assertTrue(StatusSyncSettings::toBool(0) === false, 'int 0');
-    }
-
-    private function assertTrue(bool $condition, string $label): void
-    {
-        if ($condition) {
-            ++$this->passed;
-            echo "OK  {$label}\n";
-
-            return;
-        }
-
-        ++$this->failed;
-        echo "FAIL {$label}\n";
+        $this->assertSame(true, StatusSyncSettings::toBool(true), 'bool true');
+        $this->assertSame(false, StatusSyncSettings::toBool(false), 'bool false');
+        $this->assertSame(true, StatusSyncSettings::toBool('Y'), 'string Y');
+        $this->assertSame(false, StatusSyncSettings::toBool('N'), 'string N is false');
+        $this->assertSame(false, StatusSyncSettings::toBool('false'), 'string false is false');
+        $this->assertSame(true, StatusSyncSettings::toBool('1'), 'string 1');
+        $this->assertSame(true, StatusSyncSettings::toBool(1), 'int 1');
+        $this->assertSame(false, StatusSyncSettings::toBool(0), 'int 0');
     }
 }
-
-exit((new StatusSyncSettingsTest())->run());

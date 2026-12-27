@@ -24,7 +24,7 @@ final class CatalogItemResolver
             return 0;
         }
 
-        $productId = $this->productId($item);
+        $productId = $this->offerId($item);
         if ($productId <= 0) {
             return 0;
         }
@@ -32,6 +32,23 @@ final class CatalogItemResolver
         $product = ProductTable::getByPrimary($productId, ['select' => ['ID']])->fetch();
 
         return is_array($product) ? $productId : 0;
+    }
+
+    /**
+     * Offer id from an IMSHOP line: configurationId, then privateId, then id.
+     *
+     * @param array<string, mixed> $item
+     */
+    public function offerId(array $item): int
+    {
+        foreach (['configurationId', 'privateId', 'id'] as $key) {
+            $raw = $item[$key] ?? null;
+            if (is_numeric($raw) && (int) $raw > 0) {
+                return (int) $raw;
+            }
+        }
+
+        return 0;
     }
 
     /**
@@ -70,21 +87,6 @@ final class CatalogItemResolver
         }
 
         return $resolved;
-    }
-
-    /**
-     * @param array<string, mixed> $item
-     */
-    private function productId(array $item): int
-    {
-        foreach (['configurationId', 'privateId', 'id'] as $key) {
-            $raw = $item[$key] ?? null;
-            if (is_numeric($raw) && (int) $raw > 0) {
-                return (int) $raw;
-            }
-        }
-
-        return 0;
     }
 
     /**

@@ -109,13 +109,28 @@ final class BasketGifts
     public function notifyCalculated(Order $order, array $payload, array $groups): array
     {
         $gifts = $this->present($order, $payload, $groups);
-        $bonusQuote = null;
         $event = new Event(Config::MODULE_ID, 'onBasketCalculated', [
             'ORDER' => $order,
             'PAYLOAD' => $payload,
             'GIFTS' => $gifts,
         ]);
         $event->send();
+
+        return $this->applyBasketCalculatedResults($gifts, $event);
+    }
+
+    /**
+     * Last successful GIFTS / BONUS_QUOTE from onBasketCalculated win.
+     *
+     * @param array{groups: list<list<array<string, mixed>>>, lines: list<array<string, mixed>>} $gifts
+     * @return array{
+     *     gifts: array{groups: list<list<array<string, mixed>>>, lines: list<array<string, mixed>>},
+     *     bonusQuote: array{canSpend: float, lines: array<int, float>}|null
+     * }
+     */
+    public function applyBasketCalculatedResults(array $gifts, Event $event): array
+    {
+        $bonusQuote = null;
 
         foreach ($event->getResults() as $result) {
             if (!$result instanceof EventResult || $result->getType() !== EventResult::SUCCESS) {
@@ -137,22 +152,9 @@ final class BasketGifts
                 $gifts = $nextGifts;
             }
 
-            $nextQuote = $parameters['BONUS_QUOTE'] ?? null;
-            if ($this->isBonusQuote($nextQuote)) {
-                $lines = [];
-                foreach ($nextQuote['lines'] as $basketItemId => $amount) {
-                    if (!is_numeric($basketItemId) || !is_numeric($amount)) {
-                        continue;
-                    }
-                    $id = (int) $basketItemId;
-                    if ($id > 0) {
-                        $lines[$id] = (float) $amount;
-                    }
-                }
-                $bonusQuote = [
-                    'canSpend' => (float) $nextQuote['canSpend'],
-                    'lines' => $lines,
-                ];
+            $normalizedQuote = self::normalizeBonusQuote($parameters['BONUS_QUOTE'] ?? null);
+            if ($normalizedQuote !== null) {
+                $bonusQuote = $normalizedQuote;
             }
         }
 
@@ -163,15 +165,37 @@ final class BasketGifts
     }
 
     /**
-     * @param mixed $value
+     * Shape accepted from onBasketCalculated BONUS_QUOTE.
+     *
+     * @return array{canSpend: float, lines: array<int, float>}|null
      */
-    private function isBonusQuote(mixed $value): bool
+    public static function normalizeBonusQuote(mixed $value): ?array
     {
-        return is_array($value)
-            && isset($value['canSpend'], $value['lines'])
-            && is_numeric($value['canSpend'])
-            && (float) $value['canSpend'] >= 0
-            && is_array($value['lines']);
+        if (
+            !is_array($value)
+            || !isset($value['canSpend'], $value['lines'])
+            || !is_numeric($value['canSpend'])
+            || (float) $value['canSpend'] < 0
+            || !is_array($value['lines'])
+        ) {
+            return null;
+        }
+
+        $lines = [];
+        foreach ($value['lines'] as $basketItemId => $amount) {
+            if (!is_numeric($basketItemId) || !is_numeric($amount)) {
+                continue;
+            }
+            $id = (int) $basketItemId;
+            if ($id > 0) {
+                $lines[$id] = (float) $amount;
+            }
+        }
+
+        return [
+            'canSpend' => (float) $value['canSpend'],
+            'lines' => $lines,
+        ];
     }
 
     /**
